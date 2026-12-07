@@ -9,9 +9,10 @@ clipboard, and opens it in your editor.
 `nw go` is the other half: type any part of a name and it finds the project among the 200-odd
 under the root, then opens that.
 
-Windows and Fedora, same tool. The root is `C:\dev\` on one and `~/dev` on the other, and the
-four things that differ (root, clipboard, terminal, how you install `gh`) all live in
-`src/platform.js`.
+Windows and Fedora, same tool, same tree. The machine dual-boots and `dev\` lives on the NTFS
+partition, so it's `C:\dev\` from Windows and `/mnt/<partition>/dev` from Fedora with nothing
+duplicated. The four things that differ (root path, clipboard, terminal, how you install `gh`)
+all live in `src/platform.js`.
 
 Fedora rather than Linux-in-general because the `gh` install hint says `dnf`. Everything else on
 the Linux side probes your PATH rather than assuming a distro, so another one should work — you'd
@@ -61,6 +62,19 @@ Node 22+. Nothing to build — `npm link` means source edits are live.
 On Fedora, `wl-copy` is what puts `cd <path>` on the clipboard — `sudo dnf install wl-clipboard`
 if it isn't there already. Skip it and everything still works, minus the `(copied)`.
 
+## Dual boot
+
+The tree is one NTFS partition read from both sides. Two things follow from that.
+
+The Linux root is a mount path, hardcoded in `src/platform.js`. If the partition ever mounts
+somewhere else, that string is the one thing to change.
+
+`ntfs-3g` reports every file as root-owned no matter who made it, and git refuses to touch a
+repo whose owner isn't you ("dubious ownership"). So on create and clone, nw runs
+`git config --global --add safe.directory <dir>` before git gets a look at the folder. It's a
+no-op on Windows and on a native filesystem, and it's a folder nw just made, so trusting it is
+not a stretch.
+
 ## Usage
 
 ```bash
@@ -99,8 +113,8 @@ which is the same thing by another route.
 
 ## Buckets
 
-Root is `C:\dev\` on Windows, `~/dev` on Linux. The cut is **motive** — why does this exist —
-not stack, not language.
+Root is `C:\dev\`, or the same folder through its mount point on Fedora. The cut is **motive**
+— why does this exist — not stack, not language.
 
 | Bucket | For |
 |---|---|
@@ -148,10 +162,11 @@ The last prompt, or `--open <name>`:
 | `resume` | the same tab, running `claude -r` — pick up a past session |
 
 The terminal is whichever one you have. Windows Terminal on Windows; on Linux nw takes the first
-of `ptyxis`, `gnome-terminal`, `konsole`, `kgx`, `wezterm`, `kitty`, `alacritty` that's on your
-PATH. The first three open a tab in the window you're already standing in — the rest can only
-open a window. With none of them installed the three terminal openers drop off the menu instead
-of failing after you pick one.
+of `ghostty`, `ptyxis`, `gnome-terminal`, `konsole`, `kgx`, `wezterm`, `kitty`, `alacritty`
+that's on your PATH. Ghostty leads because it's the one actually in use here. `ptyxis`,
+`gnome-terminal` and `konsole` open a tab in the window you're already standing in — the rest,
+Ghostty included, can only open a window. With none of them installed the three terminal openers
+drop off the menu instead of failing after you pick one.
 
 `resume` is offered by `nw go` only. A project created ten seconds ago has no session to
 resume, so it stays off the menu when creating — though `--open resume` still works if you
