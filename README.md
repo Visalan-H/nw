@@ -157,6 +157,7 @@ The last prompt, or `--open <name>`:
 | `code` | VS Code |
 | `cursor` | Cursor |
 | `antigravity` | Antigravity IDE |
+| `t3` | T3 Code, with the folder added as a project. Starts the app first if it's closed |
 | `terminal` | a new terminal tab, in the window you're already in |
 | `claude` | the same tab, running `claude` |
 | `resume` | the same tab, running `claude -r` — pick up a past session |
