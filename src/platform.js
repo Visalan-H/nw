@@ -1,4 +1,5 @@
-import { accessSync, constants, lstatSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 
 /**
@@ -6,8 +7,9 @@ import { delimiter, isAbsolute, join } from 'node:path';
  *
  * The rest of nw is the same tool on both. What changes is small and mechanical:
  * where the tree lives, which binary owns the clipboard, which program opens a
- * terminal, and how you install `gh`. Keeping those four facts here means the
- * other modules never ask what OS they're on.
+ * terminal, how you install `gh`, and where T3 Code keeps its app and its `t3`
+ * command. Keeping those facts here means the other modules never ask what OS
+ * they're on.
  */
 
 export const WINDOWS = process.platform === 'win32';
@@ -191,3 +193,41 @@ export function terminal() {
 
 /** What to suggest when there's no terminal to open. */
 export const TERMINAL_NAMES = TERMINALS.map((t) => t.cmd).join(', ');
+
+/**
+ * T3 Code's `t3` command, or null.
+ *
+ * The desktop app writes its launcher to `~/.t3/bin` and only puts that on PATH
+ * if you press "Add to PATH" in its settings. Looking there too means the opener
+ * works the day the app is installed, not the day you find that button.
+ *
+ * @returns {string | null}
+ */
+export function t3Cli() {
+  if (onPath('t3')) return 't3';
+  const bundled = join(homedir(), '.t3', 'bin', WINDOWS ? 't3.cmd' : 't3');
+  return runnable(bundled) ? bundled : null;
+}
+
+/**
+ * The T3 Code desktop app, or null.
+ *
+ * `t3 app <dir>` only talks to an app that's already running, so nw starts it
+ * first when it isn't. On Windows the installer puts it in one fixed folder, and
+ * the exe's name carries the channel (`T3 Code (Beta).exe`), so the folder is
+ * read rather than the name guessed. On Linux it's whatever the package put on
+ * PATH: `t3code` from the AUR, `t3code-desktop` from Nix. An AppImage is on
+ * neither, and then you start the app yourself.
+ *
+ * @returns {string | null}
+ */
+export function t3Desktop() {
+  if (!WINDOWS) return ['t3code', 't3code-desktop'].find(onPath) ?? null;
+  const dir = join(process.env.LOCALAPPDATA ?? '', 'Programs', 't3code');
+  try {
+    const exe = readdirSync(dir).find((f) => f.endsWith('.exe') && !f.startsWith('Uninstall'));
+    return exe ? join(dir, exe) : null;
+  } catch {
+    return null;
+  }
+}
