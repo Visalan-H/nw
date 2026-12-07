@@ -1,5 +1,5 @@
-import { launch } from './run.js';
-import { SHIMS_NEED_SHELL, TERMINAL_NAMES, terminal } from './platform.js';
+import { exec, launch } from './run.js';
+import { SHIMS_NEED_SHELL, TERMINAL_NAMES, WINDOWS, t3Cli, t3Desktop, terminal } from './platform.js';
 
 /**
  * The things a project can be opened in.
@@ -7,7 +7,7 @@ import { SHIMS_NEED_SHELL, TERMINAL_NAMES, terminal } from './platform.js';
  * An opener is a name mapped to a command that takes a directory. That's the
  * whole model — a flag per app doesn't survive the next editor you install.
  *
- * The editors are the same three names on both operating systems. The terminal
+ * The editors are the same names on both operating systems. The terminal
  * isn't: `platform.js` finds whichever one this machine has and says how to hand
  * it a directory, so the three terminal openers are that one command with
  * different argv. Nothing here knows which terminal it got.
@@ -19,6 +19,11 @@ import { SHIMS_NEED_SHELL, TERMINAL_NAMES, terminal } from './platform.js';
  * the desktop app registers a `claude:` scheme but has no documented way to be
  * handed a directory, and guessing at a deep link is a string that breaks
  * silently on the next update.
+ *
+ * T3 Code is the one opener that isn't fire-and-forget. `t3 app <dir>` hands
+ * the folder to a running desktop app and adds it as a project there, so nw has
+ * to start the app first and wait for it to answer. `open` replaces the plain
+ * launch for an opener like that.
  *
  * `goOnly` keeps an opener out of the create menu. Resuming a session in a
  * folder that didn't exist a second ago has nothing to resume, and an option
@@ -35,6 +40,7 @@ import { SHIMS_NEED_SHELL, TERMINAL_NAMES, terminal } from './platform.js';
  *   shell?: boolean,
  *   goOnly?: boolean,
  *   needsTerminal?: boolean,
+ *   open?: (dir: string) => { ok: true } | { ok: false, reason: string },
  * }} Opener
  */
 
@@ -66,7 +72,64 @@ const EDITORS = [
     args: (d) => [d],
     shell: SHIMS_NEED_SHELL,
   },
+  {
+    name: 't3',
+    label: 'T3 Code',
+    hint: 't3 app — the folder as a T3 project',
+    cmd: 't3',
+    args: (d) => ['app', d],
+    open: openInT3,
+  },
 ];
+
+/** How long a cold T3 Code gets to start answering. */
+const T3_WAIT_MS = 30_000;
+
+/** @param {number} ms */
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Hand a folder to the T3 Code desktop app, starting the app if it's closed.
+ *
+ * Synchronous like every other opener. Each `t3 app` call takes about two
+ * seconds on its own, so the retries pace themselves and the sleep only keeps
+ * a fast failure from spinning.
+ *
+ * @param {string} dir
+ * @returns {{ ok: true } | { ok: false, reason: string }}
+ */
+function openInT3(dir) {
+  const cli = t3Cli();
+  if (!cli) return { ok: false, reason: 'no `t3` command — open T3 Code once so it installs one' };
+
+  // `.cmd` needs the shell on Windows, and the shell splits on spaces.
+  const cmd = WINDOWS && cli.includes(' ') ? `"${cli}"` : cli;
+  const tryOpen = () => exec(cmd, ['app', dir], { shell: WINDOWS });
+
+  const first = tryOpen();
+  if (first.ok) return { ok: true };
+  // t3 logs its errors to stdout. Only "the app isn't there" is worth starting
+  // it for. Anything else, like a folder T3 refuses, is the answer already.
+  const said = `${first.out}\n${first.err}`;
+  if (!said.includes('DesktopAppUnreachableError')) {
+    const line = said.split('\n').find((l) => l.includes('Error')) ?? said.trim();
+    return { ok: false, reason: line.replace(/^.*?Error:\s*/, '') || 'T3 Code refused it' };
+  }
+
+  const app = t3Desktop();
+  if (!app) return { ok: false, reason: 'T3 Code isn\'t running — start it, then run this again' };
+  const started = launch(app, []);
+  if (!started.ok) return started;
+
+  const deadline = Date.now() + T3_WAIT_MS;
+  while (Date.now() < deadline) {
+    sleep(1000);
+    if (tryOpen().ok) return { ok: true };
+  }
+  return { ok: false, reason: 'T3 Code started but didn\'t answer within 30s' };
+}
 
 /**
  * The ones that are this machine's terminal with an argv attached.
@@ -180,7 +243,7 @@ export function openIn(name, dir) {
   }
 
   const args = opener.args(dir);
-  const started = launch(opener.cmd, args, { shell: opener.shell });
+  const started = opener.open ? opener.open(dir) : launch(opener.cmd, args, { shell: opener.shell });
   if (started.ok) return { ok: true };
 
   return {
